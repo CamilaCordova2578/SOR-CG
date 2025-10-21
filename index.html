@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Laboratorio interactivo: CG vs SOR y Cálculo de IRG</title>
+  <style>
+    :root{font-family: Inter, system-ui, Arial; --card:#fff; --bg:#0f1724; --muted:#94a3b8}
+    body{margin:0;background:linear-gradient(180deg,#0b1220,#0f1724);color:#e6eef8;padding:18px}
+    .app{max-width:1200px;margin:0 auto}
+    header{display:flex;align-items:center;gap:16px;margin-bottom:14px}
+    h1{margin:0;font-size:20px}
+    .grid{display:grid;grid-template-columns:1fr 420px;gap:16px}
+    .card{background:rgba(255,255,255,0.03);padding:12px;border-radius:10px;box-shadow:0 6px 20px rgba(2,6,23,0.6)}
+    label{display:block;font-size:13px;color:var(--muted);margin-top:8px}
+    input[type=number], select, button{width:100%;padding:8px;border-radius:6px;border:1px solid rgba(255,255,255,0.06);background:transparent;color:inherit}
+    .matrix-grid{display:grid;gap:6px}
+    .row-controls{display:flex;gap:8px;align-items:center}
+    .small{font-size:12px}
+    .side{position:sticky;top:18px}
+    .result{white-space:pre-wrap;background:rgba(0,0,0,0.1);padding:10px;border-radius:8px;margin-top:10px}
+    .muted{color:var(--muted)}
+    .diseases{display:flex;gap:8px;flex-wrap:wrap}
+    .disease-btn{padding:6px 8px;border-radius:999px;border:1px solid rgba(255,255,255,0.06);cursor:pointer;background:transparent}
+    .disease-btn.active{background:rgba(255,255,255,0.06)}
+    .flex{display:flex;gap:8px}
+    .log{max-height:280px;overflow:auto;padding:8px;background:rgba(0,0,0,0.06);border-radius:6px}
+    footer{margin-top:12px;color:var(--muted);font-size:13px}
+    .explain{font-size:14px;line-height:1.4}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>Laboratorio interactivo — Gradiente Conjugado (CG) vs SOR y cálculo de IRG</h1>
+      <div class="muted small">Basado en el ejemplo del PDF subido. Cambia matrices, parámetros y observa las diferencias.</div>
+    </header>
+
+    <div class="grid">
+      <div class="card">
+        <div style="display:flex;gap:10px;align-items:center;">
+          <div>
+            <label>Tamaño de la matriz (n × n)</label>
+            <select id="n" aria-label="tamaño-matriz"></select>
+          </div>
+          <div style="width:140px">
+            <label>Precisión (tol)</label>
+            <input id="tol" type="number" step="1e-6" value="1e-6"/>
+          </div>
+          <div style="width:140px">
+            <label>Max iter</label>
+            <input id="maxit" type="number" value="200" />
+          </div>
+        </div>
+
+        <hr style="opacity:.06;margin:12px 0" />
+
+        <div style="display:flex;gap:12px;align-items:flex-start">
+          <div style="flex:1">
+            <label>Selecciona una enfermedad (preset pesos / genes)</label>
+            <div class="diseases" id="diseaseList"></div>
+            <label class="small">o crear custom:</label>
+            <div style="display:flex;gap:8px"><input id="diseaseName" placeholder="Nombre enfermedad"/><button id="createPreset">Guardar preset</button></div>
+          </div>
+
+          <div style="width:200px">
+            <label>Parámetros SOR</label>
+            <input id="omega" type="number" step="0.01" value="1.25" />
+            <label class="small">Vector inicial x0 (coma-sep)</label>
+            <input id="x0str" placeholder="0,0,0,..." />
+            <label class="small">Pesos w (coma-sep)</label>
+            <input id="wstr" placeholder="0.25,0.30,0.35,0.10" />
+          </div>
+        </div>
+
+        <hr style="opacity:.06;margin:12px 0" />
+
+        <div id="matrixArea"></div>
+
+        <div style="display:flex;gap:10px;margin-top:10px">
+          <button id="solveBtn">Calcular (CG y SOR)</button>
+          <button id="resetBtn">Resetear valores</button>
+          <button id="exampleBtn">Cargar ejemplo PDF (4×4)</button>
+        </div>
+
+        <div class="result" id="summary"></div>
+
+      </div>
+
+      <aside class="side">
+        <div class="card">
+          <h3 style="margin-top:0">Resultados</h3>
+          <div><strong>CG</strong></div>
+          <div id="cgResult" class="muted"></div>
+          <div style="height:8px"></div>
+          <div><strong>SOR</strong></div>
+          <div id="sorResult" class="muted"></div>
+
+          <hr style="opacity:.06;margin:12px 0" />
+
+          <div><strong>Índice de Riesgo Genético (IRG)</strong></div>
+          <div id="irgResult" class="muted"></div>
+
+          <div style="height:8px"></div>
+          <div class="explain">
+            <strong>Explicación rápida:</strong>
+            <div id="quickExplain" class="muted small"></div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:12px">
+          <h3 style="margin:0">Registro de iteraciones</h3>
+          <div class="log" id="log"></div>
+        </div>
+
+        <div class="card" style="margin-top:12px">
+          <h3 style="margin:0">Guía interactiva</h3>
+          <div class="muted small">Este laboratorio permite:
+            <ul>
+              <li>Cambiar tamaño de matriz hasta 8×8</li>
+              <li>Modificar A, b, x0, pesos w y parámetro ω</li>
+              <li>Comparar número de iteraciones y residuos</li>
+              <li>Ver explicación de qué método converge más rápido en este problema</li>
+            </ul>
+          </div>
+        </div>
+
+      </aside>
+    </div>
+
+    <footer class="muted small">Consejo: para matrices no simétricas o no definidas positivas, CG puede fallar. SOR requiere elegir ω apropiado. El PDF original usa un ejemplo 4×4 simétrico SPD.</footer>
+  </div>
+
+<script>
+// Helper math functions
+function zeros(n){return Array.from({length:n},()=>0)}
+function clone(v){return v.slice()}
+function dot(a,b){let s=0;for(let i=0;i<a.length;i++)s+=a[i]*b[i];return s}
+function norm2(v){return Math.sqrt(dot(v,v))}
+function matVec(A,x){let n=A.length;let y=zeros(n);for(let i=0;i<n;i++){let s=0;for(let j=0;j<n;j++)s+=A[i][j]*x[j];y[i]=s}return y}
+function add(a,b,alpha=1){return a.map((v,i)=>v+alpha*b[i])}
+function sub(a,b){return a.map((v,i)=>v-b[i])}
+function scale(a,k){return a.map(v=>v*k)}
+
+// DOM refs
+const nSel=document.getElementById('n');const matrixArea=document.getElementById('matrixArea');
+const solveBtn=document.getElementById('solveBtn');const resetBtn=document.getElementById('resetBtn');
+const exampleBtn=document.getElementById('exampleBtn');const tolInput=document.getElementById('tol');
+const maxitInput=document.getElementById('maxit');const omegaInput=document.getElementById('omega');
+const x0str=document.getElementById('x0str');const wstr=document.getElementById('wstr');
+const summary=document.getElementById('summary');const cgResult=document.getElementById('cgResult');
+const sorResult=document.getElementById('sorResult');const irgResult=document.getElementById('irgResult');
+const logDiv=document.getElementById('log');const quickExplain=document.getElementById('quickExplain');
+const diseaseList=document.getElementById('diseaseList');const diseaseName=document.getElementById('diseaseName');
+const createPreset=document.getElementById('createPreset');
+
+// Presets (diseases -> genes and default weights)
+let presets=[
+  {name:'Diabetes tipo 2 (ejemplo)', genes:['TCF7L2','SLC30A8','PPARG','KCNJ11'], w:[0.25,0.30,0.35,0.10]},
+  {name:'Hipertensión (simulada)', genes:['GEN1','GEN2','GEN3','GEN4'], w:[0.2,0.3,0.25,0.25]},
+  {name:'Riesgo cardiovascular (sim)', genes:['G_A','G_B','G_C'], w:[0.4,0.35,0.25]}
+];
+
+function renderPresets(){diseaseList.innerHTML='';presets.forEach((p,idx)=>{
+  const b=document.createElement('button');b.className='disease-btn';b.textContent=p.name; b.onclick=()=>applyPreset(idx); diseaseList.appendChild(b);
+})}
+renderPresets();
+
+function applyPreset(idx){const p=presets[idx];
+  // set weights
+  wstr.value = p.w.join(',');
+  // adjust matrix size to number of genes
+  document.getElementById('n').value = p.w.length;
+  buildMatrixInputs();
+  // label b genes as placeholders
+  for(let i=0;i<p.w.length;i++){document.getElementById(`geneLabel_${i}`).textContent = p.genes[i]||('x'+(i+1));}
+}
+
+createPreset.onclick=()=>{
+  const name=diseaseName.value.trim(); if(!name) return alert('Pon un nombre');
+  const warr = (wstr.value||'').split(',').map(s=>parseFloat(s)).filter(x=>!isNaN(x));
+  presets.push({name, genes: warr.map((_,i)=>'g'+(i+1)), w:warr}); renderPresets(); diseaseName.value='';
+}
+
+// fill n selector
+for(let i=1;i<=8;i++){const o=document.createElement('option');o.value=i;o.textContent=i; nSel.appendChild(o)}
+
+nSel.value=4;
+
+function buildMatrixInputs(){const n=parseInt(nSel.value,10); matrixArea.innerHTML='';
+  const wrap=document.createElement('div'); wrap.style.display='grid'; wrap.style.gridTemplateColumns='1fr 220px'; wrap.style.gap='12px';
+  const left=document.createElement('div'); const right=document.createElement('div');
+  // matrix A
+  const aCard=document.createElement('div'); aCard.className='card'; aCard.innerHTML=`<strong>Matriz A (${n}×${n})</strong><div class="matrix-grid" id="Agrid"></div>`;
+  left.appendChild(aCard);
+  const Agrid=aCard.querySelector('#Agrid'); Agrid.style.gridTemplateColumns = `repeat(${n},1fr)`;
+  for(let i=0;i<n;i++){
+    for(let j=0;j<n;j++){
+      const inp=document.createElement('input'); inp.type='number'; inp.step='any'; inp.id=`A_${i}_${j}`; inp.value = (i===j? (n===4? (i===0?4: (i===1?5: (i===2?6:5))):1) : 0);
+      inp.style.width='100%'; inp.placeholder = `${i+1},${j+1}`; Agrid.appendChild(inp);
+    }
+  }
+  // vector b
+  const bCard=document.createElement('div'); bCard.className='card'; bCard.innerHTML=`<strong>Vector b</strong><div id="bgrid"></div>`;
+  left.appendChild(bCard);
+  const bgrid=bCard.querySelector('#bgrid'); for(let i=0;i<n;i++){const inp=document.createElement('input'); inp.type='number'; inp.step='any'; inp.id=`b_${i}`; inp.placeholder='b'+(i+1); inp.style.width='100%'; inp.value= (n===4? [10,8,12,7][i]||0 : 0); bgrid.appendChild(inp)}
+
+  // right side: gene labels and weights
+  const genesCard=document.createElement('div'); genesCard.className='card'; genesCard.innerHTML=`<strong>Genes / incógnitas</strong><div id="genes"></div>`;
+  right.appendChild(genesCard);
+  const genesDiv=genesCard.querySelector('#genes'); for(let i=0;i<n;i++){const row=document.createElement('div'); row.className='row-controls'; const lab=document.createElement('div'); lab.id=`geneLabel_${i}`; lab.textContent='x'+(i+1); lab.style.width='100px'; const inpv=document.createElement('input'); inpv.type='number'; inpv.step='any'; inpv.id=`xi_${i}`; inpv.placeholder='xi'; inpv.value=(n===4? [0,0,0,0][i]:0); row.appendChild(lab); row.appendChild(inpv); genesDiv.appendChild(row); }
+
+  // weights input small
+  const wcard=document.createElement('div'); wcard.style.marginTop='10px'; wcard.innerHTML=`<label class="small">Pesos wi (coma-sep)</label><input id="wtmp" placeholder="w1,w2,..." />`;
+  right.appendChild(wcard);
+
+  matrixArea.appendChild(wrap); wrap.appendChild(left); wrap.appendChild(right);
+
+  // set wtmp value if available
+  const currentW=wstr.value.trim(); if(currentW) document.getElementById('wtmp').value=currentW;
+}
+
+nSel.addEventListener('change',buildMatrixInputs);
+buildMatrixInputs();
+
+// load example from PDF
+exampleBtn.onclick=()=>{
+  nSel.value=4; buildMatrixInputs();
+  // set A and b matching PDF's model but note PDF uses a different A in two examples; we'll use the 4x4 displayed in 3.2
+  const A=[[4,1,-1,1],[1,5,2,-1],[-1,2,6,2],[1,-1,2,5]]; const b=[10,8,12,7];
+  for(let i=0;i<4;i++){for(let j=0;j<4;j++){document.getElementById(`A_${i}_${j}`).value=A[i][j]}} for(let i=0;i<4;i++)document.getElementById(`b_${i}`).value=b[i];
+  wstr.value='0.25,0.30,0.35,0.10'; document.getElementById('wtmp').value=wstr.value; x0str.value='0,0,0,0'
+}
+
+// Read current A,b,x0,w
+function readInputs(){const n=parseInt(nSel.value,10); const A=[]; for(let i=0;i<n;i++){A.push([]); for(let j=0;j<n;j++){A[i].push(parseFloat(document.getElementById(`A_${i}_${j}`).value)||0)}}
+  const b=[]; for(let i=0;i<n;i++) b.push(parseFloat(document.getElementById(`b_${i}`).value)||0);
+  const x0arr = (x0str.value.trim()? x0str.value.split(',').map(s=>parseFloat(s)||0) : Array.from({length:n},()=>parseFloat(document.getElementById(`xi_${0}`)?.value||0))).slice(0,n);
+  const warr = (document.getElementById('wtmp').value.trim()? document.getElementById('wtmp').value.split(',').map(s=>parseFloat(s)||0) : (wstr.value? wstr.value.split(',').map(s=>parseFloat(s)||0): Array.from({length:n},()=>1/n))).slice(0,n);
+  return {n,A,b,x0:x0arr,w:warr}
+}
+
+// CG implementation (basic, assumes symmetric positive definite)
+function conjugateGradient(A,b,x0,tol,maxit){const n=b.length; let x = x0.slice(); let r = sub(b, matVec(A,x)); let d = r.slice(); let rsold = dot(r,r); const log=[]; if(norm2(r)<tol) return {x,iter:0,res:norm2(r),log}
+  for(let k=0;k<maxit;k++){const Ad = matVec(A,d); const alpha = rsold / Math.max(1e-30,dot(d,Ad)); x = add(x,d,alpha); r = sub(r,scale(Ad,alpha)); const rsnew = dot(r,r); log.push({k:k+1,res:Math.sqrt(rsnew)});
+    if(Math.sqrt(rsnew) < tol) return {x,iter:k+1,res:Math.sqrt(rsnew),log}; const beta = rsnew/rsold; d = add(r,scale(d,beta)); rsold = rsnew }
+  return {x,iter:maxit,res:norm2(sub(b,matVec(A,x))),log}
+}
+
+// SOR implementation (row-wise Gauss-Seidel with relaxation)
+function SOR(A,b,x0,omega,tol,maxit){const n=b.length; let x = x0.slice(); const log=[]; for(let k=0;k<maxit;k++){ const xold = x.slice(); for(let i=0;i<n;i++){ let sigma=0; for(let j=0;j<n;j++){ if(j!==i) sigma += A[i][j]*x[j]; } const xi_new = (1-omega)*x[i] + (omega/A[i][i])*(b[i]-sigma); x[i]=xi_new }
+    const rnorm = norm2(sub(b,matVec(A,x))); log.push({k:k+1,res:rnorm}); if(rnorm < tol) return {x,iter:k+1,res:rnorm,log}
+  }
+  return {x,iter:maxit,res:norm2(sub(b,matVec(A,x))),log}
+}
+
+function formatVec(v){return '['+v.map(x=> (Math.abs(x)<1e-12?0:Number(x).toFixed(6))).join(', ') +']'}
+
+solveBtn.onclick=()=>{
+  logDiv.innerHTML=''; summary.textContent=''; cgResult.textContent=''; sorResult.textContent=''; irgResult.textContent=''; quickExplain.textContent='';
+  const tol = parseFloat(tolInput.value) || 1e-6; const maxit = parseInt(maxitInput.value)||200; const omega = parseFloat(omegaInput.value)||1.0;
+  const {n,A,b,x0,w} = readInputs();
+  // validate
+  if(w.length < n) {alert('Necesitas tantos pesos wi como incógnitas'); return}
+  // ensure diagonally dominant-ish for SOR: warn
+  let diagOK=true; for(let i=0;i<n;i++){let s=0; for(let j=0;j<n;j++) if(i!==j) s += Math.abs(A[i][j]); if(Math.abs(A[i][i]) < s) diagOK=false}
+  if(!diagOK) console.warn('Matriz no diagonalmente dominante — SOR puede no converger');
+
+  // compute
+  const cg = conjugateGradient(A,b, x0.length? x0: zeros(n), tol, maxit);
+  const sor = SOR(A,b, x0.length? x0: zeros(n), omega, tol, maxit);
+
+  // display
+  cgResult.innerHTML = `x ≈ ${formatVec(cg.x)}\niteraciones: ${cg.iter}\nresiduo: ${cg.res}`;
+  sorResult.innerHTML = `x ≈ ${formatVec(sor.x)}\niteraciones: ${sor.iter}\nresiduo: ${sor.res}`;
+
+  // IRG: weighted average
+  const xForIRG = cg.x; // use CG solution as reference (exact or more accurate)
+  const sumw = w.slice(0,n).reduce((a,b)=>a+b,0)||1; let num=0; for(let i=0;i<n;i++) num += (w[i]||0)* (xForIRG[i]||0); const irg = num / sumw;
+  let riskLabel = irg < 1 ? 'Riesgo bajo' : ( irg < 2 ? 'Riesgo moderado' : 'Riesgo alto');
+  irgResult.innerHTML = `IRG = ${Number(irg).toFixed(4)} — ${riskLabel}`;
+
+  // explanation text
+  let explain = `En este experimento el método del Gradiente Conjugado (CG) suele converger más rápido cuando A es simétrica definida positiva —aprovecha direcciones conjugadas y puede alcanzar la solución exacta en ≤ n pasos en aritmética exacta.\n`;
+  explain += `El método SOR depende del parámetro ω; con ω>1 (sobrerelajación) puede acelerar la convergencia pero si ω está mal elegido puede diverger. Aquí CG alcanzó la solución en ${cg.iter} iteraciones, SOR en ${sor.iter} iteraciones.`;
+  quickExplain.textContent = explain;
+
+  // simulation-lab style IRG explanation
+  summary.innerHTML = `<strong>Laboratorio de simulación — Interpretación IRG</strong>\nUsamos la solución numérica de los métodos para estimar la influencia de cada gen (xi). Los pesos wi ponderan la importancia clínica.\n\nPesos (wi): [${w.slice(0,n).map(x=>Number(x).toFixed(3)).join(', ')}]\nSolución (CG): ${formatVec(cg.x)}\nIRG = \sum wi xi / \sum wi = ${Number(irg).toFixed(4)} (${riskLabel}).\n\nSugerencia de uso: modifica los wi para ver cómo cambia el IRG; cambia ω para acelerar/ralentizar SOR; prueba matrices no-SPD para observar cuándo CG falla.`;
+
+  // log iterations (show first 30 entries from both)
+  logDiv.innerHTML = '<strong>CG — iter : residuo</strong>\n' + cg.log.map(e=>`k=${e.k} : ${Number(e.res).toExponential(3)}`).join('\n') + '\n\n' + '<strong>SOR — iter : residuo</strong>\n' + sor.log.map(e=>`k=${e.k} : ${Number(e.res).toExponential(3)}`).join('\n');
+}
+
+resetBtn.onclick=()=>{
+  buildMatrixInputs(); wstr.value=''; x0str.value=''; document.getElementById('wtmp').value=''; logDiv.innerHTML=''; summary.innerHTML=''; cgResult.innerHTML=''; sorResult.innerHTML=''; irgResult.innerHTML=''; quickExplain.innerHTML='';
+}
+
+</script>
+</body>
+</html>
